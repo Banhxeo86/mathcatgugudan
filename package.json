@@ -1,0 +1,12 @@
+{
+  "name": "magic-cat-math-rpg",
+  "version": "1.0.0",
+  "description": "마법 고양이 수학 RPG",
+  "main": "game.js",
+  "scripts": {
+    "dev": "npx http-server -p 8080"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC"
+}

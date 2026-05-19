@@ -22,6 +22,7 @@ const CONFIG = {
         { id:1, name:'Stage 1', goalGold:2000,  mathRange:10, filter:'none',                                          label:'마법 초원', maxQ: 3, baseGold: 50 },
         { id:2, name:'Stage 2', goalGold:7000,  mathRange:20, filter:'hue-rotate(200deg) brightness(0.65) saturate(2)', label:'신비한 밤', maxQ: 4, baseGold: 150 },
         { id:3, name:'Stage 3', goalGold:15000, mathRange:30, filter:'sepia(0.7) saturate(2.5) hue-rotate(320deg)',    label:'붉은 노을', maxQ: 5, baseGold: 400 },
+        { id:4, name:'Stage 4', goalGold:30000, mathRange:50, filter:'hue-rotate(280deg) saturate(2.5) brightness(0.85)', label:'보랏빛 심연', maxQ: 5, baseGold: 800 },
     ]
 };
 
@@ -41,7 +42,9 @@ class AudioManager {
             return;
         }
         
-        const src = `images/bg_music${stageIdx + 1}.mp3`;
+        // 4단계(idx 3)는 3단계 BGM(bg_music3.mp3)을 공유해서 재생하도록 설정
+        const musicNumber = stageIdx >= 2 ? 3 : stageIdx + 1;
+        const src = `images/bg_music${musicNumber}.mp3`;
         if (this.bgm.src && this.bgm.src.endsWith(src)) {
             this.bgm.play().catch(e => console.log('BGM play failed:', e));
             return;
@@ -449,16 +452,30 @@ class AssetManager {
             })
         ));
     }
-    /** 흰 배경을 투명으로 제거하여 offscreen canvas로 교체 */
+    /** 흰 배경을 투명으로 제거하며 성능 향상을 위해 선제적 다운스케일링 적용 */
     removeWhiteBg(id, threshold = 230) {
         const img = this.cache[id];
         if (!img) return;
-        const w = img.naturalWidth || img.width;
-        const h = img.naturalHeight || img.height;
+        
+        let w = img.naturalWidth || img.width;
+        let h = img.naturalHeight || img.height;
+        
+        // 태블릿 등 모바일 성능 극대화를 위한 지능형 다운스케일링
+        let maxDim = 512;
+        if (id.startsWith('room_') || id.startsWith('item_') || id === 'pet_owl' || id === 'player_cat') {
+            maxDim = 256;
+        }
+        
+        if (w > maxDim || h > maxDim) {
+            const scale = Math.min(maxDim / w, maxDim / h);
+            w = Math.round(w * scale);
+            h = Math.round(h * scale);
+        }
+
         const oc = document.createElement('canvas');
         oc.width = w; oc.height = h;
         const c = oc.getContext('2d');
-        c.drawImage(img, 0, 0);
+        c.drawImage(img, 0, 0, w, h);
         const d = c.getImageData(0, 0, w, h);
         const px = d.data;
         for (let i = 0; i < px.length; i += 4) {
@@ -470,6 +487,24 @@ class AssetManager {
         }
         c.putImageData(d, 0, 0);
         this.cache[id] = oc; // canvas도 drawImage 호환
+    }
+    /** 일반 대형 에셋(포탈, 광맥 등)을 태블릿 기기 환경에 맞게 리사이징 캐싱 */
+    optimizeImage(id, maxDim = 512) {
+        const img = this.cache[id];
+        if (!img) return;
+        let w = img.naturalWidth || img.width;
+        let h = img.naturalHeight || img.height;
+        if (w <= maxDim && h <= maxDim) return;
+        
+        const scale = Math.min(maxDim / w, maxDim / h);
+        w = Math.round(w * scale);
+        h = Math.round(h * scale);
+        
+        const oc = document.createElement('canvas');
+        oc.width = w; oc.height = h;
+        const c = oc.getContext('2d');
+        c.drawImage(img, 0, 0, w, h);
+        this.cache[id] = oc;
     }
     get(id) { return this.cache[id]; }
     getSrc(id) {
@@ -495,8 +530,22 @@ class QuizManager {
         this.combo   = 0;
         this.totalCorrect = 0;
         this.active  = false;
+        this.transitioning = false;
+
+        // 폼 제출 이벤트 바인딩 (엔터/완료 버튼 누를 때 자동 제출 지원)
+        this.form = document.getElementById('quiz-form');
+        if (this.form) {
+            this.form.addEventListener('submit', e => {
+                e.preventDefault();
+                this.check();
+            });
+        }
+
         this.inp.addEventListener('keydown', e => { 
-            if (e.key === 'Enter') this.check(); 
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                this.check(); 
+            }
             if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
                 e.preventDefault();
             }
@@ -512,32 +561,20 @@ class QuizManager {
     start(stone) {
         if (this.active) return;
         this.active = true;
+        this.transitioning = false;
+        this.inp.disabled = false;
+        this.submitBtn.disabled = false;
         this.targetStone = stone;  // 풀고 나면 이 광맥을 제거
         this.qCount  = 0;          // 이번 광맥에서 푼 문제 수
         this.maxQ    = this.game.stageManager.currentStage().maxQ || 3;
         this.game.paused = true;
         this.modal.classList.remove('hidden');
         this.nextQ();
-        setTimeout(() => this.inp.focus(), 50);
+        setTimeout(() => {
+            if (this.active) this.inp.focus();
+        }, 50);
     }
-    nextQ() {
-        const stageIdx = this.game.stageManager.idx;
-        let a, b;
-
-        if (stageIdx === 0) {
-            // Stage 1: 한자리 + 한자리 (1~9)
-            a = Math.floor(Math.random() * 9) + 1;
-            b = Math.floor(Math.random() * 9) + 1;
-        } else if (stageIdx === 1) {
-            // Stage 2: 두자리 + 한자리 (10~99, 1~9)
-            a = Math.floor(Math.random() * 90) + 10;
-            b = Math.floor(Math.random() * 9) + 1;
-        } else {
-            // Stage 3: 두자리 + 두자리 (10~99, 10~99)
-            a = Math.floor(Math.random() * 90) + 10;
-            b = Math.floor(Math.random() * 90) + 10;
-        }
-        
+    setAdditionSubtraction(a, b) {
         // 가끔 뺄셈 문제도 섞어줌 (단, 결과가 양수여야 함)
         if (Math.random() > 0.6 && a !== b) {
             const max = Math.max(a, b);
@@ -548,18 +585,58 @@ class QuizManager {
             this.answer = a + b;
             this.qEl.textContent = `${a} + ${b} = ?`;
         }
+    }
+    nextQ() {
+        const stageIdx = this.game.stageManager.idx;
+        let a, b;
+
+        if (stageIdx === 0) {
+            // Stage 1: 한자리 + 한자리 (1~9)
+            a = Math.floor(Math.random() * 9) + 1;
+            b = Math.floor(Math.random() * 9) + 1;
+            this.setAdditionSubtraction(a, b);
+        } else if (stageIdx === 1) {
+            // Stage 2: 두자리 + 한자리 (10~99, 1~9)
+            a = Math.floor(Math.random() * 90) + 10;
+            b = Math.floor(Math.random() * 9) + 1;
+            this.setAdditionSubtraction(a, b);
+        } else if (stageIdx === 2) {
+            // Stage 3: 두자리 + 두자리 (10~99, 10~99)
+            a = Math.floor(Math.random() * 90) + 10;
+            b = Math.floor(Math.random() * 90) + 10;
+            this.setAdditionSubtraction(a, b);
+        } else {
+            // Stage 4: 3단계와 같은 형태(두자리 +/- 두자리)이되 피연산자 범위(40~99)가 커져 더 복잡함
+            a = Math.floor(Math.random() * 60) + 40;
+            b = Math.floor(Math.random() * 60) + 40;
+            this.setAdditionSubtraction(a, b);
+        }
+        
         // 제목에 스테이지 명칭과 남은 문제 수 표시
-        const stageName = this.game.stageManager.currentStage().label;
+        const stage = this.game.stageManager.currentStage();
+        const stageName = stage.label || stage.name;
         document.querySelector('#quiz-modal .modal-title').textContent =
             `[${stageName}] 마법 해제 (${this.qCount+1}/${this.maxQ})`;
         this.inp.value = '';
         this.fbEl.textContent = '';
         this.comboEl.textContent = this.combo;
+
+        // 새 질문이 떴을 때도 입력창에 완벽히 포커스를 가두어 태블릿 키보드가 유지되게 함
+        setTimeout(() => {
+            if (this.active) this.inp.focus();
+        }, 50);
     }
     check() {
+        if (!this.active || this.transitioning) return;
+
         const val = parseInt(this.inp.value);
         if (isNaN(val)) return;
+
         if (val === this.answer) {
+            this.transitioning = true;
+            this.inp.disabled = true;
+            this.submitBtn.disabled = true;
+
             this.combo++;
             this.qCount++;
             this.totalCorrect++;
@@ -587,9 +664,19 @@ class QuizManager {
             
             if (this.qCount >= this.maxQ) {
                 this.fbEl.textContent = `완벽! 광맥이 사라집니다 ✨`;
-                setTimeout(() => this.closeAndRemoveStone(), 700);
+                setTimeout(() => {
+                    this.closeAndRemoveStone();
+                    this.transitioning = false;
+                    this.inp.disabled = false;
+                    this.submitBtn.disabled = false;
+                }, 700);
             } else {
-                setTimeout(() => this.nextQ(), 500);
+                setTimeout(() => {
+                    this.nextQ();
+                    this.transitioning = false;
+                    this.inp.disabled = false;
+                    this.submitBtn.disabled = false;
+                }, 500);
             }
         } else {
             this.combo = 0;
@@ -601,7 +688,16 @@ class QuizManager {
             this.game.audio.playWrong();
             SaveManager.save(this.game.player, this.game.bestCombo, this.game.stageManager.idx);
             this.game.updateHUD();
-            setTimeout(() => this.close(), 1000);
+
+            this.transitioning = true;
+            this.inp.disabled = true;
+            this.submitBtn.disabled = true;
+            setTimeout(() => {
+                this.close();
+                this.transitioning = false;
+                this.inp.disabled = false;
+                this.submitBtn.disabled = false;
+            }, 1000);
         }
     }
     closeAndRemoveStone() {
@@ -611,6 +707,7 @@ class QuizManager {
     }
     close() {
         this.active = false;
+        this.transitioning = false;
         this.game.paused = false;
         this.modal.classList.add('hidden');
         document.querySelector('#quiz-modal .modal-title').textContent = '마법 봉인 해제!';
@@ -766,8 +863,8 @@ class StageManager {
     }
     currentStage() { return CONFIG.STAGES[this.idx]; }
     checkGoal() {
-        // 3단계는 마지막이라 포탈이 생기지 않음
-        if (this.idx === 2) return;
+        // 마지막 스테이지는 다음 스테이지 포탈이 생기지 않음
+        if (this.idx === CONFIG.STAGES.length - 1) return;
 
         const stage = this.currentStage();
         if (this.game.player.gold >= stage.goalGold && !this.game.portal) {
@@ -998,6 +1095,10 @@ class Game {
                 { id:'room_magic_crystal', path:'images/room_magic_crystal.png' },
                 { id:'potal',       path:'images/potal.png'       },
             ]);
+
+            // 일반 대형 에셋 최적화 (256px / 512px 수준으로 선제 다운스케일링)
+            this.assets.optimizeImage('magic_stone', 256);
+            this.assets.optimizeImage('potal', 512);
 
             // 배경 투명화 처리 (태블릿 부하를 줄이기 위해 순차적 처리)
             const transparentList = [

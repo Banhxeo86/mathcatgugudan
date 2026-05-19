@@ -60,8 +60,10 @@
                 <div class="quiz-deco">✨</div>
                 <h2 class="modal-title">마법 봉인 해제!</h2>
                 <div id="quiz-question" class="question-text">?</div>
-                <input id="quiz-input" type="number" placeholder="정답을 입력하세요" autocomplete="off">
-                <button id="quiz-submit-btn" class="primary-btn" style="margin-top: 15px;">봉인 해제!</button>
+                <form id="quiz-form" onsubmit="return false;" style="width: 100%;">
+                    <input id="quiz-input" type="number" placeholder="정답을 입력하세요" autocomplete="off" inputmode="numeric">
+                    <button id="quiz-submit-btn" type="submit" class="primary-btn" style="margin-top: 15px;">봉인 해제!</button>
+                </form>
                 <div class="combo-row">콤보 🔥 <span id="combo-count">0</span></div>
                 <div id="quiz-feedback" class="feedback-text"></div>
             </div>
