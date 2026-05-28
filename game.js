@@ -574,43 +574,32 @@ class QuizManager {
             if (this.active) this.inp.focus();
         }, 50);
     }
-    setAdditionSubtraction(a, b) {
-        // 가끔 뺄셈 문제도 섞어줌 (단, 결과가 양수여야 함)
-        if (Math.random() > 0.6 && a !== b) {
-            const max = Math.max(a, b);
-            const min = Math.min(a, b);
-            this.answer = max - min;
-            this.qEl.textContent = `${max} - ${min} = ?`;
-        } else {
-            this.answer = a + b;
-            this.qEl.textContent = `${a} + ${b} = ?`;
-        }
+    setMultiplication(a, b) {
+        this.answer = a * b;
+        this.qEl.textContent = `${a} × ${b} = ?`;
     }
     nextQ() {
         const stageIdx = this.game.stageManager.idx;
         let a, b;
+        let danList = [];
 
         if (stageIdx === 0) {
-            // Stage 1: 한자리 + 한자리 (1~9)
-            a = Math.floor(Math.random() * 9) + 1;
-            b = Math.floor(Math.random() * 9) + 1;
-            this.setAdditionSubtraction(a, b);
+            // Stage 1: 2, 3, 5단
+            danList = [2, 3, 5];
         } else if (stageIdx === 1) {
-            // Stage 2: 두자리 + 한자리 (10~99, 1~9)
-            a = Math.floor(Math.random() * 90) + 10;
-            b = Math.floor(Math.random() * 9) + 1;
-            this.setAdditionSubtraction(a, b);
+            // Stage 2: 2, 3, 5, 6단
+            danList = [2, 3, 5, 6];
         } else if (stageIdx === 2) {
-            // Stage 3: 두자리 + 두자리 (10~99, 10~99)
-            a = Math.floor(Math.random() * 90) + 10;
-            b = Math.floor(Math.random() * 90) + 10;
-            this.setAdditionSubtraction(a, b);
+            // Stage 3: 2, 3, 4, 5, 6, 8단
+            danList = [2, 3, 4, 5, 6, 8];
         } else {
-            // Stage 4: 3단계와 같은 형태(두자리 +/- 두자리)이되 피연산자 범위(40~99)가 커져 더 복잡함
-            a = Math.floor(Math.random() * 60) + 40;
-            b = Math.floor(Math.random() * 60) + 40;
-            this.setAdditionSubtraction(a, b);
+            // Stage 4: 2단 ~ 9단 전체
+            danList = [2, 3, 4, 5, 6, 7, 8, 9];
         }
+
+        a = danList[Math.floor(Math.random() * danList.length)];
+        b = Math.floor(Math.random() * 9) + 1; // 1~9 무작위 곱셈
+        this.setMultiplication(a, b);
         
         // 제목에 스테이지 명칭과 남은 문제 수 표시
         const stage = this.game.stageManager.currentStage();
